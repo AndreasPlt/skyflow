@@ -1,0 +1,26 @@
+[project]
+name = "data"
+version = "0.1.0"
+description = "Scripts and utilities for fetching, cleaning, and preparing historical OpenSky Network flight data for SkyFlow."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "dotenv>=0.9.9",
+    "opensky-api",
+    "pandas>=2.3.3",
+    "polars>=1.36.1",
+    "pyarrow>=22.0.0",
+    "rich>=14.2.0",
+    "traffic>=2.13",
+    "tqdm>=4.66.4",
+]
+
+[tool.uv.sources]
+opensky-api = { git = "https://github.com/openskynetwork/opensky-api", subdirectory = "python" }
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.36.1",
+    "mypy>=1.19.1",
+    "ruff>=0.14.9",
+]

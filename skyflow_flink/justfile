@@ -1,0 +1,221 @@
+# Justfile for easy building and running the SkyFlow Flink job
+# Mirrored from the skyflow (Rust) project's justfile.
+
+# ------------------------------------------------------------------------------
+# Variables
+# ------------------------------------------------------------------------------
+
+# Paths to the dataset files (relative to the skyflow_flink/ directory)
+ARROW_FILE_SMALL := '../data/arrow/trino_global_20250801-1000_20250801-1005.arrow'
+ARROW_FILE_MEDIUM := '../data/arrow/trino_global_20250801-1000_20250801-1030.arrow'
+ARROW_FILE_LARGE := '../data/arrow/trino_global_20250801-1000_20250801-1100.arrow'
+
+# URL for the HTTP replay service
+HTTP_URL := 'http://0.0.0.0:8000/replay/stream'
+HTTP_SPEED := '1.0'
+HTTP_POLL_FREQ := '1.0'
+
+# Grid resolution settings for the density pipeline
+DEFAULT_GRID_RES := '0.1'
+VERY_HIGH_GRID_RES := '0.001'
+HIGH_GRID_RES := '0.01'
+LOW_GRID_RES := '1.0'
+VERY_LOW_GRID_RES := '10.0'
+
+# Default TTL for density calculations
+DEFAULT_TTL := '20'
+
+# Directory for file sink output
+SINK_DIR := './output'
+
+# Flink JAR and Java options
+FLINK_JAR := "target/skyflow-flink-0.1.0-SNAPSHOT.jar"
+JAVA_OPTS := "--add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED"
+JAVA_OPTIMS := "-server -Xmx12G -Xms12G -XX:+UseG1GC"
+
+# ------------------------------------------------------------------------------
+# Core Recipes
+# ------------------------------------------------------------------------------
+
+# The default recipe is to build the application.
+default: build
+
+# Build the application in release mode for performance.
+build:
+    @echo 'Building SkyFlow-Flink JAR...'
+    @mvn verify
+
+# Show command-line help
+help: build
+    @java {{JAVA_OPTS}} -jar {{FLINK_JAR}} --help
+
+# ------------------------------------------------------------------------------
+# Standard Run Configurations
+# ------------------------------------------------------------------------------
+
+# Run density pipeline with a small dataset.
+run-small p='1': build
+    @echo 'Running Flink density pipeline with parallelism={{p}} on small dataset...'
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{ARROW_FILE_SMALL}} \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# Run density pipeline with a medium dataset.
+run-medium p='1': build
+    @echo 'Running Flink density pipeline with parallelism={{p}} on medium dataset...'
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{ARROW_FILE_MEDIUM}} \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# Run density pipeline with a large dataset.
+run-large p='1': build
+    @echo 'Running Flink density pipeline with parallelism={{p}} on large dataset...'
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{ARROW_FILE_LARGE}} \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# Run density pipeline with parallel file source (batch-level partitioning across workers).
+run-file-parallel p='4' file=ARROW_FILE_LARGE: build
+    @echo 'Running Flink with parallel source, parallelism={{p}}...'
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{file}} \
+        --parallel-source \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# Run density pipeline with an HTTP stream source.
+run-http-streaming p='1': build
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --http-url {{HTTP_URL}} \
+        --client-type STREAMING \
+        --speed {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# Run density pipeline with an HTTP polling source.
+run-http-polling p='1': build
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --http-url {{HTTP_URL}} \
+        --client-type POLLING \
+        --speed {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}} \
+        --measure-throughput
+
+# ------------------------------------------------------------------------------
+# Benchmark Variations
+# ------------------------------------------------------------------------------
+
+# --- Grid Resolution ---
+_grid-res-base res file: build
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} --parallelism 1 --file-path {{file}} --grid-resolution {{res}} --parallel-source --ttl {{DEFAULT_TTL}} --sink-noop --measure-throughput
+
+run-large-very-high-res: build
+    @just _grid-res-base '{{VERY_HIGH_GRID_RES}}' '{{ARROW_FILE_LARGE}}'
+
+run-large-high-res: build
+    @just _grid-res-base '{{HIGH_GRID_RES}}' '{{ARROW_FILE_LARGE}}'
+    
+run-large-medium-res: build
+    @just _grid-res-base '{{DEFAULT_GRID_RES}}' '{{ARROW_FILE_LARGE}}'
+
+run-large-low-res: build
+    @just _grid-res-base '{{LOW_GRID_RES}}' '{{ARROW_FILE_LARGE}}'
+    
+run-large-very-low-res: build
+    @just _grid-res-base '{{VERY_LOW_GRID_RES}}' '{{ARROW_FILE_LARGE}}'
+
+# --- Throughput vs TTL ---
+_ttl-base t file: build
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} --parallelism 1 --file-path {{file}} --grid-resolution {{DEFAULT_GRID_RES}} --parallel-source --ttl {{t}} --sink-noop --measure-throughput
+
+run-large-ttl-1: build
+    @just _ttl-base 1 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-5: build
+    @just _ttl-base 5 {{ARROW_FILE_LARGE}}
+
+run-large-ttl-20: build
+    @just _ttl-base 20 {{ARROW_FILE_LARGE}}
+
+run-large-ttl-60: build
+    @just _ttl-base 60 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-300: build
+    @just _ttl-base 300 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-1500: build
+    @just _ttl-base 1500 {{ARROW_FILE_LARGE}}
+# --- Sink Performance ---
+
+run-small-file-sink p='1': build
+    @mkdir -p {{SINK_DIR}}
+    @echo "Output will be written to {{SINK_DIR}}"
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{ARROW_FILE_SMALL}} \
+        --output-path {{SINK_DIR}} \
+        --grid-resolution {{DEFAULT_GRID_RES}}
+
+# ------------------------------------------------------------------------------
+# Latency Measurement Recipes
+# ------------------------------------------------------------------------------
+LATENCY_DIR := './output/latencies'
+LATENCY_SAMPLE_RATE := '1.0'
+
+# Base recipe for latency measurements to avoid repetition.
+_latency-base file p: build
+    @mkdir -p {{LATENCY_DIR}}
+    @echo "Running Flink latency measurement on {{file}} with parallelism={{p}}..."
+    @echo "Latency data will be saved to {{LATENCY_DIR}}"
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --file-path {{file}} \
+        --measure-latencies \
+        --latency-sample-rate {{LATENCY_SAMPLE_RATE}} \
+        --latency-output-dir {{LATENCY_DIR}} \
+        --sink-noop
+
+# Run latency measurement on the small dataset.
+latency-small p='1': build
+    @just _latency-base '{{ARROW_FILE_SMALL}}' '{{p}}'
+
+# Run latency measurement on the medium dataset.
+latency-medium p='1': build
+    @just _latency-base '{{ARROW_FILE_MEDIUM}}' '{{p}}'
+
+# Run latency measurement on the large dataset.
+latency-large p='1': build
+    @just _latency-base '{{ARROW_FILE_LARGE}}' '{{p}}'
+
+# Run latency measurement on the HTTP stream.
+latency-http p='1': build
+    @mkdir -p {{LATENCY_DIR}}
+    @echo "Running Flink latency measurement on HTTP stream with parallelism={{p}}..."
+    @echo "Latency data will be saved to {{LATENCY_DIR}}"
+    @java {{JAVA_OPTIMS}} {{JAVA_OPTS}} -jar {{FLINK_JAR}} \
+        --parallelism {{p}} \
+        --http-url {{HTTP_URL}} \
+        --client-type STREAMING \
+        --speed {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --measure-latencies \
+        --latency-sample-rate {{LATENCY_SAMPLE_RATE}} \
+        --latency-output-dir {{LATENCY_DIR}} \
+        --sink-noop

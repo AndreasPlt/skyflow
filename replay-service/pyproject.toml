@@ -1,0 +1,23 @@
+[project]
+name = "replay-service"
+version = "0.1.0"
+description = "A FastAPI service that mocks the OpenSky Network API, replaying historical flight data for deterministic benchmarking."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.124.4",
+    "httpx>=0.28.1",
+    "polars>=1.36.1",
+    "pyarrow>=22.0.0",
+    "pydantic-settings>=2.12.0",
+    "uvicorn>=0.38.0",
+]
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.36.2",
+    "jupyterlab>=4.5.1",
+    "jupyterlab-lsp>=5.2.0",
+    "pytest>=9.0.2",
+    "pytest-asyncio>=1.3.0",
+]

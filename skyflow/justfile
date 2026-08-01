@@ -1,0 +1,273 @@
+# Paths to the dataset files (relative to the skyflow/ directory)
+ARROW_FILE_SMALL := '../data/arrow/trino_global_20250801-1000_20250801-1005.arrow'
+ARROW_FILE_MEDIUM := '../data/arrow/trino_global_20250801-1000_20250801-1030.arrow'
+ARROW_FILE_LARGE := '../data/arrow/trino_global_20250801-1000_20250801-1100.arrow'
+
+FILE_FUEL := '1'
+# URL for the HTTP replay service
+HTTP_URL := 'http://0.0.0.0:8000/replay/stream'
+HTTP_SPEED := '1.0'
+HTTP_POLL_FREQ := '1.0'
+
+# Grid resolution settings for the density pipeline
+DEFAULT_GRID_RES := '0.1'
+
+VERY_HIGH_GRID_RES := '0.001'
+HIGH_GRID_RES := '0.01'
+LOW_GRID_RES := '1.0'
+VERY_LOW_GRID_RES := '10.0'
+
+# Default TTL for density calculations
+DEFAULT_TTL := '20'
+
+# Directory for file sink output
+SINK_DIR := './output'
+
+
+# ------------------------------------------------------------------------------
+# Core Recipes
+# ------------------------------------------------------------------------------
+
+# The default recipe is to build the application for release.
+default: build
+
+# Build the application in release mode for performance.
+build:
+    @echo 'Building SkyFlow for release...'
+    @cargo build --release --workspace
+
+
+# ------------------------------------------------------------------------------
+# Code Quality & Maintenance
+# ------------------------------------------------------------------------------
+
+# Format code with rustfmt.
+fmt:
+    @echo 'Formatting code with cargo fmt...'
+    @cargo fmt --all
+
+# Lint code with clippy.
+clippy:
+    @echo 'Linting code with cargo clippy...'
+    @cargo clippy --all-targets -- -D warnings
+
+
+# Run density pipeline with a small dataset.
+run-small workers='1':
+    @echo 'Running SkyFlow density pipeline with workers={{workers}} on small dataset...'
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{ARROW_FILE_SMALL}} \
+        --fuel {{FILE_FUEL}} \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+
+run-medium workers='1':
+    @echo 'Running SkyFlow density pipeline with workers={{workers}} on small dataset...'
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{ARROW_FILE_MEDIUM}} \
+        --fuel {{FILE_FUEL}} \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+
+# Run density pipeline with a large dataset.
+run-large workers='1':
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{ARROW_FILE_LARGE}} \
+        --fuel {{FILE_FUEL}} \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+
+# Run density pipeline with parallel file source (batch-level partitioning across workers).
+run-file-parallel workers='4' file=ARROW_FILE_LARGE:
+    @echo 'Running SkyFlow with parallel source, workers={{workers}}...'
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{file}} \
+        --fuel {{FILE_FUEL}} \
+        --parallel-source \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+
+# Run density pipeline with an HTTP stream source, with time measurement.
+run-http-streaming workers='1':
+    @env time -l cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --http-url {{HTTP_URL}} \
+        --speed  {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --client-type streaming \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+        
+run-http-polling workers='1':
+    @env time -l cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --http-url {{HTTP_URL}} \
+        --speed  {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --client-type polling \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+        
+# ------------------------------------------------------------------------------
+# Benchmark Variations
+#
+# These recipes test performance with different configurations.
+# ------------------------------------------------------------------------------
+
+# --- Grid Resolution ---
+
+# Run with a HIGH grid resolution (more, smaller cells).
+_grid-resolution-base r file:
+    @cargo run --bin skyflow --release -- \
+        --workers 1 \
+        --file-path {{file}} \
+        --fuel {{FILE_FUEL}} \
+        --parallel-source \
+        --disable-monitoring \
+        density \
+        --grid-resolution {{r}} \
+        --ttl {{DEFAULT_TTL}}
+
+run-large-very-high-res:
+    @just _grid-resolution-base {{VERY_HIGH_GRID_RES}} {{ARROW_FILE_LARGE}}
+
+run-large-high-res:
+    @just _grid-resolution-base {{HIGH_GRID_RES}} {{ARROW_FILE_LARGE}}
+    
+run-large-medium-res:
+    @just _grid-resolution-base {{DEFAULT_GRID_RES}} {{ARROW_FILE_LARGE}}
+
+# Run with a LOW grid resolution (fewer, larger cells).
+run-large-low-res:
+    @just _grid-resolution-base {{LOW_GRID_RES}} {{ARROW_FILE_LARGE}}
+        
+run-large-very-low-res:
+    @just _grid-resolution-base {{VERY_LOW_GRID_RES}} {{ARROW_FILE_LARGE}}
+
+        
+# --- Throughput vs TTL ---
+_ttl-base t file:
+    @cargo run --bin skyflow --release -- \
+        --workers 1 \
+        --file-path {{file}} \
+        --fuel {{FILE_FUEL}} \
+        --parallel-source \
+        --disable-monitoring \
+        density \
+        --ttl {{t}}
+
+run-large-ttl-1: build
+    @just _ttl-base 1 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-5: build
+    @just _ttl-base 5 {{ARROW_FILE_LARGE}}
+
+run-large-ttl-20: build
+    @just _ttl-base 20 {{ARROW_FILE_LARGE}}
+
+run-large-ttl-60: build
+    @just _ttl-base 60 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-300: build
+    @just _ttl-base 300 {{ARROW_FILE_LARGE}}
+    
+run-large-ttl-1500: build
+    @just _ttl-base 1500 {{ARROW_FILE_LARGE}}
+
+        
+# --- Sink Performance ---
+
+# Run with a file output sink.
+run-small-file-sink workers='1':
+    @mkdir -p {{SINK_DIR}}
+    @echo "Output will be written to {{SINK_DIR}}"
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{ARROW_FILE_SMALL}} \
+        --fuel {{FILE_FUEL}} \
+        --disable-monitoring \
+        --sink-file-dir {{SINK_DIR}} \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}}
+        
+run-http-stream-file-sink workers='1':
+    @mkdir -p {{SINK_DIR}}
+    @echo "Output will be written to {{SINK_DIR}}"
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --http-url {{HTTP_URL}} \
+        --speed  {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --client-type streaming \
+        --disable-monitoring \
+        --sink-file-dir {{SINK_DIR}} \
+        density \
+        --grid-resolution {{DEFAULT_GRID_RES}} \
+        --ttl {{DEFAULT_TTL}}
+
+# ------------------------------------------------------------------------------
+# Latency Measurement Recipes
+# ------------------------------------------------------------------------------
+LATENCY_DIR := './output/latencies'
+LATENCY_SAMPLE_RATE := '1.0'
+
+# Base recipe for latency measurements to avoid repetition.
+_latency-base file workers:
+    @mkdir -p {{LATENCY_DIR}}
+    @echo "Running latency measurement on {{file}} with {{workers}} workers..."
+    @echo "Latency data will be saved to {{LATENCY_DIR}}"
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --file-path {{file}} \
+        --fuel {{FILE_FUEL}} \
+        --measure-latencies \
+        --latency-sample-rate {{LATENCY_SAMPLE_RATE}} \
+        --latency-output-dir {{LATENCY_DIR}} \
+        --disable-monitoring \
+        density
+
+# Run latency measurement on the small dataset.
+latency-small workers='1':
+    @just _latency-base '{{ARROW_FILE_SMALL}}' '{{workers}}'
+
+# Run latency measurement on the medium dataset.
+latency-medium workers='1':
+    @just _latency-base '{{ARROW_FILE_MEDIUM}}' '{{workers}}'
+
+# Run latency measurement on the large dataset.
+latency-large workers='1':
+    @just _latency-base '{{ARROW_FILE_LARGE}}' '{{workers}}'
+
+latency-http workers='1':
+    @mkdir -p {{LATENCY_DIR}}
+    @echo "Running latency measurement on HTTP stream with {{workers}} workers..."
+    @echo "Latency data will be saved to {{LATENCY_DIR}}"
+    @cargo run --bin skyflow --release -- \
+        --workers {{workers}} \
+        --http-url {{HTTP_URL}} \
+        --speed  {{HTTP_SPEED}} \
+        --poll-frequency {{HTTP_POLL_FREQ}} \
+        --client-type streaming \
+        --measure-latencies \
+        --latency-sample-rate {{LATENCY_SAMPLE_RATE}} \
+        --latency-output-dir {{LATENCY_DIR}} \
+        --disable-monitoring \
+        density \
+        --ttl {{DEFAULT_TTL}} \
+        --grid-resolution {{DEFAULT_GRID_RES}}

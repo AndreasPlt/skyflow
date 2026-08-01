@@ -1,0 +1,23 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.ipynb_checkpoints
+
+# Rust
+target/
+
+# Virtual environments
+.venv
+
+# data files
+*.csv
+*.parquet
+*.arrow
+.DS_Store
+
+# env files
+.env

@@ -1,0 +1,22 @@
+services:
+  replay-service:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    volumes:
+      # Mount local data directory to container /data
+      - ../../data:/data
+    environment:
+      - DATA_PATH=/data/trino/trino_global_20250801-1000_20250801-1030.parquet
+      - SPEED_FACTOR=5.0   # Run at 5x real-time speed
+      - RESOLUTION=10
+      # Column Mapping Configuration
+      - TIME_COLUMN=time
+      - AIRCRAFT_ID_COLUMN=icao24
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
